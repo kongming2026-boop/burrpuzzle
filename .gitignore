@@ -1,0 +1,5 @@
+# 构建产物：不放进仓库，GitHub 每次提交后自动重新构建
+BurrPuzzle.html
+dist/
+# 本地备份
+旧版/
