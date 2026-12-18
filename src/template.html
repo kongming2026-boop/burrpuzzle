@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>榫卯孔明锁 · 闯关</title>
+<meta name="description" content="3D 孔明锁与榫卯结构拆解闯关游戏">
+<meta name="theme-color" content="#14161b">
+<!-- PWA：手机浏览器「添加到主屏幕」后像 App 一样全屏打开、离线可玩。
+     manifest、图标、sw.js 只在构建出的 dist/ 里有，直接双击打开 HTML 时这几行不起作用也不影响游戏（见 README） -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="孔明锁">
+<style>
+  :root{
+    --bg:#14161b;--panel:rgba(26,29,37,.95);--accent:#e0b174;--accent2:#93b9dc;
+    --text:#f4efe7;--muted:#a39e94;--border:rgba(224,177,116,.34);--danger:#e07a6f;
+    --gold:#ffcf6b;--lock:#6b7280;--tab3:#7fb08a;--tab4:#b07fd0;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  html,body{overscroll-behavior:none}
+  body{font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--text);overflow:hidden;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+  /* 触屏：双击不放大页面；3D 画布上的手势全部交给旋转/缩放，不让浏览器拿去滚动或缩放页面 */
+  *{touch-action:manipulation}
+  /* 高度用 dvh：手机浏览器的地址栏/工具栏不会挡住底部面板（不支持 dvh 的浏览器用上一行的 vh） */
+  #app{position:relative;width:100vw;height:100vh;height:100dvh}
+  #canvas-container{position:absolute;inset:0} canvas{display:block;touch-action:none}
+
+  /* 顶部 Tab */
+  .tabs{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:5px;
+    background:rgba(18,20,25,.86);padding:5px;border-radius:14px;border:1px solid var(--border);
+    backdrop-filter:blur(10px);z-index:6;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+  .tabs button{font-family:inherit;font-size:12.5px;padding:9px 15px;border-radius:9px;border:1px solid transparent;
+    background:transparent;color:var(--muted);cursor:pointer;transition:.2s;white-space:nowrap}
+  /* 悬停效果只给有鼠标的设备：触屏点一下后按钮不会一直停在悬停样式 */
+  @media (hover:hover){.tabs button:hover{color:var(--text)}}
+  .tabs button.active{background:var(--accent);color:#2b2018;font-weight:700}
+  .tabs button[data-tab="joinery"].active{background:#b9825a;color:#fff}
+  .tabs button[data-tab="knot"].active{background:var(--tab3);color:#10241a}
+  .tabs button[data-tab="gallery"].active{background:var(--tab4);color:#1a1024}
+  .tabs .cnt{font-size:10px;opacity:.8;margin-left:4px}
+
+  .panel{position:absolute;left:22px;top:80px;width:334px;max-width:calc(100vw - 44px);
+    max-height:calc(100% - 96px);overflow-y:auto;overscroll-behavior:contain; /* 窗口太矮时面板内滚动，不被切掉 */
+    background:var(--panel);border:1px solid var(--border);border-radius:15px;padding:16px 18px;
+    backdrop-filter:blur(12px);box-shadow:0 14px 46px rgba(0,0,0,.55)}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  h1{font-size:17px;color:var(--accent);margin-bottom:2px}
+  .lv-badge{font-size:11px;color:var(--gold);border:1px solid rgba(255,207,107,.4);
+    background:rgba(255,207,107,.08);padding:3px 9px;border-radius:12px;white-space:nowrap}
+  .sub{font-size:10.5px;color:var(--muted);margin:5px 0 11px;line-height:1.45}
+
+  /* 进度条 */
+  .progress{margin-bottom:12px}
+  .progress-label{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:5px}
+  .progress-label b{color:var(--gold);font-weight:600}
+  .progress-bar{height:6px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden}
+  .progress-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--gold));
+    border-radius:4px;transition:width .5s cubic-bezier(.2,.8,.3,1)}
+
+  /* 关卡卡片 */
+  .level-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:12px}
+  .lv-card{aspect-ratio:.86;border-radius:10px;border:1px solid rgba(255,255,255,.13);
+    background:rgba(0,0,0,.24);cursor:pointer;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:3px;transition:.18s;position:relative;padding:3px}
+  @media (hover:hover){.lv-card:hover:not(.locked){border-color:var(--accent);transform:translateY(-2px)}}
+  .lv-card .num{font-size:16px;font-weight:800;line-height:1;color:var(--muted)}
+  .lv-card .dif{font-size:9px;color:var(--gold);letter-spacing:-1px;line-height:1}
+  .lv-card .st{font-size:9px;color:var(--gold);line-height:1;min-height:10px}
+  .lv-card.active{background:linear-gradient(160deg,var(--accent),#c98e54);border-color:var(--gold);
+    box-shadow:0 0 0 1px var(--gold),0 6px 18px rgba(224,177,116,.28)}
+  .lv-card.active .num,.lv-card.active .dif,.lv-card.active .st{color:#2b2018}
+  .lv-card.cleared{border-color:rgba(255,207,107,.5);background:rgba(255,207,107,.06)}
+  .lv-card.cleared .num{color:var(--gold)}
+  .lv-card.locked{opacity:.42;cursor:not-allowed}
+  .lv-card.locked .num{color:var(--lock)}
+  .lv-card .lockicon{position:absolute;font-size:13px;opacity:.9}
+
+  .info{background:rgba(0,0,0,.26);border-radius:9px;padding:10px 12px;margin-bottom:10px;border:1px solid rgba(255,255,255,.05)}
+  .lv-name{font-size:14px;font-weight:600;margin-bottom:4px}
+  .lv-desc{font-size:11.5px;color:var(--muted);line-height:1.5}
+  .stats{margin-top:7px;font-size:11.5px;color:var(--accent2)}
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  button.ctrl{font-family:inherit;font-size:12px;padding:9px 6px;border-radius:8px;border:1px solid var(--border);
+    background:transparent;color:var(--text);cursor:pointer;transition:.2s}
+  @media (hover:hover){button.ctrl:hover:not(:disabled){background:rgba(224,177,116,.16);border-color:var(--accent)}}
+  button.ctrl:disabled{opacity:.35;cursor:not-allowed}
+  button.ctrl.primary{border-color:var(--accent);color:var(--accent)}
+  button.ctrl.demo{border-color:rgba(224,122,111,.5);color:var(--danger)}
+  button.ctrl.hide{display:none}
+  .msg{margin-top:9px;min-height:46px;font-size:11.5px;line-height:1.5;color:var(--muted)}
+  .msg.err{color:var(--danger)} .msg.ok{color:var(--accent)} .msg.warn{color:var(--accent2)}
+  .hint-bar{position:absolute;right:22px;top:20px;font-size:11px;color:var(--muted);
+    background:rgba(0,0,0,.34);padding:7px 14px;border-radius:20px;border:1px solid rgba(255,255,255,.08);z-index:4}
+  .hint-bar b{color:var(--accent);font-weight:500}
+  .feature{position:absolute;right:22px;bottom:18px;font-size:10.5px;color:#7c766d;line-height:1.7;text-align:right;z-index:3}
+  .feature b{color:#a19787;font-weight:500}
+
+  /* 通关弹窗 + 星级 */
+  .win-modal{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+    background:rgba(0,0,0,.66);backdrop-filter:blur(6px);z-index:20}
+  .win-modal.show{display:flex}
+  .win-box{background:var(--panel);border:1px solid var(--accent);border-radius:18px;padding:30px 42px;text-align:center;
+    box-shadow:0 22px 70px rgba(0,0,0,.7);animation:pop .4s cubic-bezier(.2,1.4,.4,1);min-width:290px}
+  @keyframes pop{from{transform:scale(.72) translateY(16px);opacity:0}to{transform:scale(1) translateY(0);opacity:1}}
+  .win-stars{display:flex;justify-content:center;gap:10px;margin-bottom:12px}
+  .win-stars span{font-size:38px;line-height:1;color:#3a3d45;transform:scale(0);opacity:0;
+    animation:starPop .45s cubic-bezier(.2,1.5,.4,1) forwards}
+  .win-stars span:nth-child(2){animation-delay:.14s}
+  .win-stars span:nth-child(3){animation-delay:.28s}
+  .win-stars span.on{color:var(--gold);text-shadow:0 0 18px rgba(255,207,107,.65)}
+  @keyframes starPop{to{transform:scale(1);opacity:1}}
+  .win-box h2{font-size:23px;color:var(--accent);margin-bottom:6px}
+  .win-box p{font-size:12.5px;color:var(--muted);margin-bottom:18px;line-height:1.5}
+  .win-box button{font-family:inherit;font-size:14px;padding:11px 28px;border-radius:9px;border:none;
+    background:var(--accent);color:#2b2018;font-weight:700;cursor:pointer;transition:.2s}
+  @media (hover:hover){.win-box button:hover{filter:brightness(1.08)}}
+  .win-box .secondary{background:transparent;color:var(--muted);border:1px solid var(--border);margin-left:8px}
+  .win-tag{display:inline-block;font-size:11px;color:var(--gold);margin-bottom:8px}
+
+  /* 手机：竖屏（宽 ≤720）和横拿手机（横屏且高 ≤500）共用的紧凑尺寸。
+     这两个条件也写在 mod_controller.js 的 fitView()（把模型挪到面板外的区域），改这里时一起改 */
+  @media (max-width: 720px), (orientation: landscape) and (max-height: 500px) {
+    .tabs{padding:3px;gap:1px}
+    .panel{max-width:none;padding:11px 14px;border-radius:13px}
+    .panel h1{font-size:15px}
+    .lv-badge{font-size:10px;padding:2px 8px}
+    .sub{font-size:9.5px;margin:4px 0 8px}
+    .progress{margin-bottom:9px}
+    .level-grid{gap:6px;margin-bottom:9px}
+    .lv-card{min-height:44px;aspect-ratio:auto}
+    .lv-card .num{font-size:14px}.lv-card .dif{font-size:8px}
+    .info{padding:8px 10px;margin-bottom:8px}
+    .lv-name{font-size:12.5px}.lv-desc{font-size:10.5px}.stats{margin-top:5px;font-size:10.5px}
+    .controls{gap:6px} button.ctrl{padding:9px 4px;font-size:11.5px}
+    .msg{min-height:auto;font-size:10.5px;margin-top:7px}
+    .hint-bar{font-size:9.5px;padding:5px 10px}
+    .feature{display:none}
+    .win-box{padding:24px 26px;margin:0 16px;min-width:0}
+    .win-stars span{font-size:32px}
+  }
+  /* 竖屏：面板放底部，模型在面板上方的区域居中 */
+  @media (max-width: 720px) {
+    .tabs{top:calc(8px + env(safe-area-inset-top))}
+    .tabs button{font-size:9.5px;padding:8px 6px}
+    .tabs .cnt{font-size:8px;margin-left:2px}
+    .panel{left:9px;right:9px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-height:47vh}
+    .hint-bar{right:10px;top:calc(60px + env(safe-area-inset-top));max-width:60vw}
+  }
+  /* 横拿手机：面板放左侧（内容多时在面板内滚动），Tab 和模型在右边的区域居中。
+     宽 ≤720 的横屏手机两段都命中，这一段在后面，覆盖竖屏的位置设置 */
+  @media (orientation: landscape) and (max-height: 500px) {
+    .tabs{top:calc(6px + env(safe-area-inset-top));left:calc(50% + 140px)}
+    .tabs button{font-size:10.5px;padding:6px 8px}
+    .tabs .cnt{font-size:8.5px;margin-left:3px}
+    .panel{left:calc(8px + env(safe-area-inset-left));right:auto;top:calc(8px + env(safe-area-inset-top));bottom:auto;width:272px;
+      max-height:calc(100% - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+    .hint-bar{top:auto;right:calc(10px + env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom));max-width:none}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="canvas-container"></div>
+  <div class="tabs">
+    <button data-tab="classic" class="active">经典孔明锁<span class="cnt">4关</span></button>
+    <button data-tab="joinery">榫卯结构<span class="cnt">8关</span></button>
+    <button data-tab="knot">榫卯锁<span class="cnt">4关</span></button>
+    <button data-tab="gallery">图解锁<span class="cnt">14关</span></button>
+  </div>
+  <div class="hint-bar" id="hintBar">拖动旋转 · 滚轮缩放 · 点击部件拆解</div>
+  <div class="panel">
+    <div class="panel-head">
+      <h1 id="ttl">经典孔明锁</h1>
+      <span class="lv-badge" id="lvBadge">第 1 / 4 关</span>
+    </div>
+    <div class="sub" id="sub">由易到难 · 逐格碰撞 · 实时求解</div>
+    <div class="progress">
+      <div class="progress-label"><span>闯关进度</span><span id="progressText">0 / 4 · ★ 0</span></div>
+      <div class="progress-bar"><i id="progressFill"></i></div>
+    </div>
+    <div class="level-grid" id="levelGrid"></div>
+    <div class="info">
+      <div class="lv-name" id="name">—</div>
+      <div class="lv-desc" id="desc">—</div>
+      <div class="stats" id="stats">—</div>
+    </div>
+    <div class="controls">
+      <button class="ctrl" id="btnHint">✦ 求解提示</button>
+      <button class="ctrl" id="btnDemo">✕ 错误演示</button>
+      <button class="ctrl" id="btnPrev">← 复原一步</button>
+      <button class="ctrl primary" id="btnNext">拆解一步 →</button>
+      <button class="ctrl" id="btnReset" style="grid-column:1 / -1">↺ 重新开始本关</button>
+    </div>
+    <div class="msg" id="msg">点击木条，它会尝试沿轴向抽出；若被挡住，会停在接触点（算点错，超过 2 次扣 1 星）。</div>
+  </div>
+  <div class="feature" id="feature">
+    <b>目标</b>　拆散每件木件即可过关，由易到难逐关解锁。<br>
+    <b>评星</b>　不用辅助（提示 / 演示 / 拆解一步）、点错不超过 2 次，通关得 ★★★。<br>
+    <b>玩法</b>　经典锁靠碰撞求解；榫卯遵循结构约束拆解。
+  </div>
+  <div class="win-modal" id="winModal">
+    <div class="win-box">
+      <div class="win-stars" id="winStars"><span>★</span><span>★</span><span>★</span></div>
+      <h2 id="winTitle">🎉 过关！</h2>
+      <p id="winText">拆解完成。</p>
+      <button id="winBtn">下一关 →</button><button class="secondary" id="winReplay">再玩一次</button>
+    </div>
+  </div>
+</div>
+
+<script>__THREE_LIB__</script>
+<script>
+(function(){
+'use strict';
+// ==================== 共享场景 ====================
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x14161b);
+scene.fog=new THREE.Fog(0x14161b,18,40);
+const camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,100);
+camera.position.set(7,6,8.4);
+// 手机/平板（主要靠触摸操作的设备）降一档画质：像素比最高 1.5、阴影贴图 1024
+const LITE=matchMedia('(pointer: coarse)').matches;
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,LITE?1.5:2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate=false; // 阴影只在物体变化时重算（见渲染循环），只转视角时沿用上一次的
+renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+document.getElementById('canvas-container').appendChild(renderer.domElement);
+const controls=new THREE.OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;controls.dampingFactor=.07;controls.minDistance=3;controls.maxDistance=30;
+scene.add(new THREE.HemisphereLight(0xdfe9ff,0x5a4632,.95));
+const key=new THREE.DirectionalLight(0xffeed3,1.25);key.position.set(7,11,8);key.castShadow=true;
+key.shadow.mapSize.set(LITE?1024:2048,LITE?1024:2048);key.shadow.camera.left=-11;key.shadow.camera.right=11;
+key.shadow.camera.top=11;key.shadow.camera.bottom=-11;key.shadow.bias=-.0004;key.shadow.radius=3;scene.add(key);
+const rim=new THREE.DirectionalLight(0x8fb8de,.45);rim.position.set(-7,-1,-6);scene.add(rim);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(80,80),new THREE.MeshStandardMaterial({color:0x101218,roughness:1}));
+ground.rotation.x=-Math.PI/2;ground.position.y=-3.6;ground.receiveShadow=true;scene.add(ground);
+const grid=new THREE.GridHelper(50,50,0x252932,0x1c1f27);grid.position.y=-3.59;scene.add(grid);
+
+// ==================== 木纹材质 ====================
+function woodTex(base,dark){
+  const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d');
+  x.fillStyle=base;x.fillRect(0,0,512,512);
+  for(let i=0;i<170;i++){
+    const y=Math.random()*512,amp=3+Math.random()*7,f=.012+Math.random()*.02;
+    x.strokeStyle=dark.replace('A',String(.04+Math.random()*.13));x.lineWidth=.6+Math.random()*2.4;
+    x.beginPath();for(let px=0;px<=512;px+=12){const py=y+Math.sin(px*f+i)*amp+Math.sin(px*.06+i*.7)*1.6;px?x.lineTo(px,py):x.moveTo(px,py);}x.stroke();
+  }
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(.3,.3);
+  t.encoding=THREE.sRGBEncoding;t.anisotropy=renderer.capabilities.getMaxAnisotropy();return t;
+}
+const WOODS={
+  birch:{base:'#d9b68a',dark:'rgba(103,66,34,A)',tones:['#d9b68a','#e2c097','#cfa87a']},
+  walnut:{base:'#a9754c',dark:'rgba(56,32,16,A)',tones:['#a9754c','#b78358','#966640']},
+  rose:{base:'#a8523a',dark:'rgba(62,22,14,A)',tones:['#a8523a','#b35e42','#97462f']},
+  bamboo:{base:'#c2b255',dark:'rgba(84,70,20,A)',tones:['#c2b255','#cdbd63','#b4a448']},
+  purple:{base:'#6d3f60',dark:'rgba(32,12,26,A)',tones:['#6d3f60','#7a4a6d','#5e3552']},
+  ebony:{base:'#4a423b',dark:'rgba(16,12,9,A)',tones:['#4a423b','#554c43','#3f3832']}
+};
+const texCache={};
+function texFor(name){if(!texCache[name]){const w=WOODS[name]||WOODS.birch;texCache[name]=woodTex(w.base,w.dark);}return texCache[name];}
+const TEX=woodTex('#c99a63','rgba(92,54,24,A)');
+// 共用材质（各关反复使用），换关时不释放；关卡里临时 new 的材质换关时释放
+function mat(tone){const m=new THREE.MeshStandardMaterial({map:TEX,color:new THREE.Color(tone),roughness:.6,metalness:.02});m.userData.shared=true;return m;}
+const M=[mat('#d9b68a'),mat('#a9764d'),mat('#7d5335')];
+
+const root=new THREE.Group();scene.add(root);
+let busy=false;
+// 按需渲染：画面没有变化时不重画（省电）。渲染循环在 mod_controller.js
+//   busy=true 的动画期间：一直重画并重算阴影（结束后再补一帧）
+//   markSceneDirty()：不在 busy 期间改了物体（载入关卡、提示闪烁等）时调用 → 重画并重算阴影
+//   markViewDirty() ：只有视角或画面尺寸变了 → 重画，阴影沿用
+// 以后新增"移动/显示/隐藏部件"的代码，要么在 busy 期间做，要么调用 markSceneDirty()
+let sceneDirty=true,viewDirty=true;
+function markSceneDirty(){sceneDirty=true;}
+function markViewDirty(){viewDirty=true;}
+// 载入代次：每次载入关卡 +1。动画和延时回调开始时记下代次，代次变了（已切关/重开）就作废，不再改动新关卡
+let loadGen=0;
+// 释放几何体和关卡里临时 new 的材质（mat() 的共用材质、木纹贴图都不释放）
+function disposeTree(o){
+  const mats=new Set();
+  o.traverse(c=>{
+    if(c.geometry)c.geometry.dispose();
+    if(c.material)(Array.isArray(c.material)?c.material:[c.material]).forEach(m=>mats.add(m));
+  });
+  mats.forEach(m=>{if(!m.userData.shared)m.dispose();});
+}
+function clearRoot(){
+  loadGen++;busy=false;root.rotation.set(0,0,0);
+  while(root.children.length){const c=root.children[0];root.remove(c);disposeTree(c);}
+  markSceneDirty();
+}
+// 只在当前关卡仍是 gen 时才执行 fn（用于 setTimeout 等延时回调）
+function ifSameLoad(gen,fn){return function(){if(gen===loadGen)fn.apply(this,arguments);};}
+
+// ==================== 公共建模辅助（榫卯/榫卯锁） ====================
+function box(w,h,d,x,y,z,m,key,parent){
+  const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+  o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;o.userData.key=key;parent.add(o);return o;
+}
+function group(key){const g=new THREE.Group();g.userData.key=key;return g;}
+function extrude(shape,depth,m,key,parent){
+  const g=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:true,bevelThickness:.012,bevelSize:.012,bevelSegments:1,curveSegments:2});
+  g.translate(0,0,-depth/2);
+  const o=new THREE.Mesh(g,m);o.castShadow=true;o.receiveShadow=true;o.userData.key=key;parent.add(o);return o;
+}
+function holeBox(s,cx,cy,w,h){const p=new THREE.Path();p.moveTo(cx-w/2,cy-h/2);p.lineTo(cx+w/2,cy-h/2);p.lineTo(cx+w/2,cy+h/2);p.lineTo(cx-w/2,cy+h/2);p.closePath();s.holes.push(p);}
+function holeCircle(s,cx,cy,r){const p=new THREE.Path();p.absarc(cx,cy,r,0,Math.PI*2,true);s.holes.push(p);}
+function frame(w,h){const s=new THREE.Shape();s.moveTo(-w/2,-h/2);s.lineTo(w/2,-h/2);s.lineTo(w/2,h/2);s.lineTo(-w/2,h/2);s.closePath();return s;}
+
+// ==================== 闯关进度系统 ====================
+// 星级按关卡 id 记录（默认用关卡名 name；改名时可给关卡加 id:'旧名' 保住记录），
+// 这样新增关卡、排序变化后，已有的星级和解锁不会错位到别的关卡上
+const PROG_KEY='kongming_fusion_progress_v2';
+const PROG_KEY_V1='kongming_fusion_progress_v1'; // 旧存档：按排序后的序号记录
+let starsMap={classic:{},joinery:{},knot:{},gallery:{}}; // 每关最佳星级 {关卡id: 星数}
+let lastPlayed=null;                          // 上次玩的关卡 {tab, id}，下次打开时从这里开始
+// 评星：辅助（求解提示 / 错误演示 / 拆解一步）0 次 3 星、1~2 次 2 星、3 次以上 1 星；
+//       点错超过 MISS_FREE 次，再扣 1 星（最少 1 星）。点错 = 步骤式关卡点了现在不能拆的部件、经典锁点了被挡住的木条
+let assists=0;                                // 本关使用辅助的次数
+let misses=0;                                 // 本关点错的次数
+const MISS_FREE=2;
+function lvId(lv){return lv.id||lv.name;}
+function listOf(mode){return mode==='classic'?CLASSIC:mode==='joinery'?J:mode==='knot'?KNOT:G;}
+function getStars(mode,i){const lv=listOf(mode)[i];return lv?(starsMap[mode][lvId(lv)]||0):0;}
+function loadProgress(){
+  try{
+    const d=JSON.parse(localStorage.getItem(PROG_KEY)||'null');
+    if(d&&d.starsMap){for(const m in starsMap)Object.assign(starsMap[m],d.starsMap[m]||{});if(d.last)lastPlayed=d.last;return;}
+    // 没有新存档时，把旧存档的序号按当前关卡顺序换算成 id（旧存档保存时的顺序与当前相同）
+    const o=JSON.parse(localStorage.getItem(PROG_KEY_V1)||'null');
+    if(o&&o.starsMap){
+      for(const m in starsMap)(o.starsMap[m]||[]).forEach((s,i)=>{const lv=listOf(m)[i];if(lv&&s>0)starsMap[m][lvId(lv)]=s;});
+      saveProgress();
+    }
+  }catch(e){}
+}
+function saveProgress(){try{localStorage.setItem(PROG_KEY,JSON.stringify({starsMap,last:lastPlayed}));}catch(e){}}
+function resetAssists(){assists=0;misses=0;}
+function bumpAssist(){assists++;}
+function bumpMiss(){misses++;}
+function calcStars(){let s=assists===0?3:assists<=2?2:1;if(misses>MISS_FREE)s--;return Math.max(1,s);}
+// 状态栏后缀：已用辅助、点错次数
+function scoreInfo(){return (assists?' · 辅助 '+assists+' 次':'')+(misses?' · 点错 '+misses+' 次':'');}
+// 点错时消息后缀：提醒快要扣星 / 已扣星
+function missTail(){
+  if(misses>MISS_FREE)return '（已点错 '+misses+' 次，本关扣 1 星）';
+  if(misses===MISS_FREE)return '（已点错 '+misses+' 次，再点错就扣 1 星）';
+  return '';
+}
+// 解锁：第 1 关，以及已通关的最靠后一关的下一关为止
+function isUnlocked(mode,idx){
+  if(idx===0)return true;
+  const list=listOf(mode);
+  for(let i=list.length-1;i>=0;i--)if(getStars(mode,i)>0)return idx<=i+1;
+  return false;
+}
+function starStr(n){return '★★★'.slice(0,n)+'☆☆☆'.slice(0,3-n);}
+function curList(){return listOf(tab);}
+function curIdx(){return tab==='classic'?cIdx:tab==='joinery'?jIdx:tab==='knot'?kIdx:gIdx;}
+
+function renderGrid(list,cur,mode){
+  const el=document.getElementById('levelGrid');el.innerHTML='';
+  list.forEach((lv,i)=>{
+    const b=document.createElement('div');
+    const unlocked=isUnlocked(mode,i);
+    const got=getStars(mode,i);
+    b.className='lv-card'+(i===cur?' active':'')+(got>0&&i!==cur?' cleared':'')+(unlocked?'':' locked');
+    b.dataset.idx=i;
+    let state;
+    if(!unlocked)state='<span class="lockicon">🔒</span>';
+    else if(got>0)state='<span class="st">'+starStr(got)+'</span>';
+    else state='<span class="st">'+(i===cur?'▶':'')+'</span>';
+    const dif=('★'.repeat(lv.star||1));
+    b.innerHTML='<span class="num">'+(i+1)+'</span><span class="dif">'+dif+'</span>'+state;
+    el.appendChild(b);
+  });
+  updateProgressUI(list,mode,cur);
+}
+function updateProgressUI(list,mode,cur){
+  // 按当前关卡列表统计（存档里已删除关卡的记录不计入）
+  const got=list.map((lv,i)=>getStars(mode,i));
+  const done=got.filter(s=>s>0).length;
+  const total=got.reduce((a,b)=>a+b,0);
+  document.getElementById('progressText').innerHTML='<b>'+done+' / '+list.length+'</b> · ★ '+total;
+  document.getElementById('progressFill').style.width=(done/list.length*100)+'%';
+  document.getElementById('lvBadge').textContent='第 '+((cur||0)+1)+' / '+list.length+' 关';
+}
+function onLevelComplete(){
+  const mode=tab,idx=curIdx(),list=curList();
+  const s=calcStars();
+  const id=lvId(list[idx]);
+  starsMap[mode][id]=Math.max(starsMap[mode][id]||0,s);
+  saveProgress();
+  const starsEl=document.getElementById('winStars');
+  Array.from(starsEl.children).forEach((sp,i)=>{sp.className=i<s?'on':'';});
+  const last=idx===list.length-1;
+  document.getElementById('winTitle').textContent=last?'🏆 通关全部关卡！':'🎉 过关！';
+  const why=[];
+  if(assists)why.push('用了 '+assists+' 次辅助');
+  if(misses>MISS_FREE)why.push('点错 '+misses+' 次');
+  document.getElementById('winText').textContent='「'+list[idx].name+'」拆解完成　'+(s===3?'完美通关，满星！':why.join('、')+'。不用辅助、点错不超过 '+MISS_FREE+' 次可拿满星');
+  document.getElementById('winBtn').textContent=last?'重玩本类第一关':'下一关 →';
+  document.getElementById('winModal').classList.add('show');
+  renderGrid(list,idx,mode);
+  setMsg('过关！本关获得 '+s+' 星。','ok');
+}
+
+/*__CLASSIC__*/
+
+/*__JOINERY__*/
+
+/*__KNOT__*/
+
+/*__GALLERY__*/
+
+/*__CONTROLLER__*/
+})();
+</script>
+</body>
+</html>
