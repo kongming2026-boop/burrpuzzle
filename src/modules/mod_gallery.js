@@ -29,6 +29,59 @@ function put(g,x,y,z,rx,rz){g.position.set(x,y,z);g.rotation.x=rx||0;g.rotation.
 // 一个抽取步骤
 function ex(part,d,label,note){return {part,d,label,note};}
 
+// ---------- 体素木件：按格子拼出真实形状（缺口 = 少掉的格子），木件之间不重叠 ----------
+// 格 (x,y,z) 占 [x,x+1]×[y,y+1]×[z,z+1]（单位 VOX）。拆解步骤也按整格移动，
+// 每一步的路径都用离线脚本检查过不碰撞（见 README「图解锁的体素木件」）。
+const VOX=.36;
+// 沿 axis 的 8 格木条：rows 的键是另外两个轴的坐标（x 轴木条为 'y,z'，y 轴为 'x,z'，z 轴为 'x,y'），
+// 值是 8 个字符，从坐标 -4 到 3，'#' 有木头、'.' 是缺口
+function barCells(axis,rows){
+  const out=[];
+  for(const k in rows){
+    const [u,v]=k.split(',').map(Number);
+    [...rows[k]].forEach((ch,i)=>{
+      if(ch!=='#')return;const t=i-4;
+      out.push(axis==='x'?[t,u,v]:axis==='y'?[u,t,v]:[u,v,t]);
+    });
+  }
+  return out;
+}
+// 把格子合并成尽量少的长方体；只在朝外的面上内缩一点，不同木件之间留缝、不贴面闪烁
+function voxPart(key,cells,m){
+  const g=group(key),gap=.004;
+  const has=new Set(cells.map(c=>c.join(','))),used=new Set();
+  const free=(x,y,z)=>has.has(x+','+y+','+z)&&!used.has(x+','+y+','+z);
+  const own=(x,y,z)=>has.has(x+','+y+','+z);
+  const sorted=cells.slice().sort((a,b)=>a[2]-b[2]||a[1]-b[1]||a[0]-b[0]);
+  for(const [x0,y0,z0] of sorted){
+    if(used.has(x0+','+y0+','+z0))continue;
+    let x1=x0;while(free(x1+1,y0,z0))x1++;
+    let y1=y0;
+    for(;;){let ok=true;for(let x=x0;x<=x1&&ok;x++)ok=free(x,y1+1,z0);if(!ok)break;y1++;}
+    let z1=z0;
+    for(;;){let ok=true;for(let y=y0;y<=y1&&ok;y++)for(let x=x0;x<=x1&&ok;x++)ok=free(x,y,z1+1);if(!ok)break;z1++;}
+    for(let z=z0;z<=z1;z++)for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)used.add(x+','+y+','+z);
+    // 某个面外侧的格子全是本件的 → 内部面，不内缩
+    const inner=(ax,s)=>{
+      for(let a=(ax==='y'?x0:ax==='z'?x0:y0);a<=(ax==='y'?x1:ax==='z'?x1:y1);a++)
+        for(let b=(ax==='z'?y0:z0);b<=(ax==='z'?y1:z1);b++){
+          const p=ax==='x'?[s,a,b]:ax==='y'?[a,s,b]:[a,b,s];
+          if(!own(...p))return false;
+        }
+      return true;
+    };
+    const sx0=inner('x',x0-1)?0:gap,sx1=inner('x',x1+1)?0:gap;
+    const sy0=inner('y',y0-1)?0:gap,sy1=inner('y',y1+1)?0:gap;
+    const sz0=inner('z',z0-1)?0:gap,sz1=inner('z',z1+1)?0:gap;
+    const ax0=x0*VOX+sx0,ax1=(x1+1)*VOX-sx1,ay0=y0*VOX+sy0,ay1=(y1+1)*VOX-sy1,az0=z0*VOX+sz0,az1=(z1+1)*VOX-sz1;
+    box(ax1-ax0,ay1-ay0,az1-az0,(ax0+ax1)/2,(ay0+ay1)/2,(az0+az1)/2,m,key,g);
+  }
+  return g;
+}
+// 体素步骤：按整格移动 n 格（d 为单位方向）
+function vex(part,d,n,label,note){return ex(part,[d[0]*n*VOX,d[1]*n*VOX,d[2]*n*VOX],label,note);}
+const XP=[1,0,0],XN=[-1,0,0],YP=[0,1,0],YN=[0,-1,0],ZP=[0,0,1],ZN=[0,0,-1];
+
 // ---------- 造型辅助：贴合教程图轮廓（花瓣 / 心形 / 球面瓣）----------
 function matD(tone){return new THREE.MeshStandardMaterial({map:TEX,color:new THREE.Color(tone),roughness:.62,metalness:.02,side:THREE.DoubleSide});}
 // 柳叶/花瓣轮廓：底尖(0,0)、长度方向 +Y、最宽处 wid
@@ -199,33 +252,34 @@ G.push({name:'鲁班球',star:5,cam:9.4,tag:'#7d5335',desc:'六块弧形木瓣�
  }});
 
 // ---------- 5款详细教程（带零件清单/步骤标注）----------
-// 10 六柱五星锁（教程6：A-F六柱，橙黄双色，7步含旋转90°）
-G.push({name:'六柱五星锁',star:3,tag:'#e0a85c',desc:'教程款：A~F六根橙黄双色木件，五根星芒柱从中心指向五个尖拼成五角星，中心一根带横销的竖轴。需先把竖轴旋转90°对齐卡槽才能抽出。',
+// 10 六柱五星锁（教程6：A~F 六根 2×2×8 方木条，橙黄双色）
+// 标准六根锁布局：A/D 竖向（A 在后、D 在前），C/F 左右向（C 在下、F 在上），B/E 前后向（B 在左、E 在右）。
+// 缺口用离线搜索定出：木件不重叠、各自连成一体，开局只有 E 能动，
+// 拆解顺序贴近教程装配顺序（A B C F D E）的倒序。
+// 教程第 7 步「F 柱旋转 90°」没有做：F 两端压在 C 上，方木条一转，棱角会扫进 C 里（实物靠圆角和间隙）。
+const SIX={
+  A:barCells('y',{'-1,-2':'########','-1,-1':'##....##','0,-2':'###..###','0,-1':'###...##'}),
+  B:barCells('z',{'-2,-1':'########','-2,0':'###..###','-1,-1':'##.#..##','-1,0':'##....##'}),
+  C:barCells('x',{'-2,-1':'####.###','-2,0':'########','-1,-1':'##....##','-1,0':'##.#..##'}),
+  D:barCells('y',{'-1,0':'##..#.##','-1,1':'########','0,0':'##....##','0,1':'###..###'}),
+  E:barCells('z',{'0,-1':'########','0,0':'########','1,-1':'########','1,0':'########'}),
+  F:barCells('x',{'0,-1':'####..##','0,0':'###...##','1,-1':'########','1,0':'########'})
+};
+// 教程的橙、黄两色（比 MO/MY 对比强）；同色的木条互相挨着，每根再分一点深浅
+const SIX_MAT={A:mat('#d47a32'),B:mat('#bb6626'),C:mat('#e2914a'),D:mat('#f0d070'),E:mat('#e0b955'),F:mat('#f7df92')};
+G.push({name:'六柱五星锁',star:3,cam:7.4,tag:'#e0a85c',desc:'教程款：A~F 六根方木条，两两垂直、三对交叉咬合。E 柱是没有缺口的「钥匙」，先抽出它；之后要把 D、A、B 柱推开一格，其余木条才能依次抽出。',
  build(root){
-  // 五根星芒柱，指向五角星的五个尖（每 72°）
-  const keys=['A','B','C','D','E'];
-  const cols=[MO,MY,MO,MY,MO];
-  for(let i=0;i<5;i++){
-    const th=Math.PI/2 + i*Math.PI*2/5;
-    const k=keys[i];const g=group(k);const yy=(i%2?.14:-.14);
-    box(2.4,.5,.5,1.45,yy,0,cols[i],k,g);           // 柱身沿 +X：0.25 → 2.65
-    const tip=new THREE.Mesh(new THREE.ConeGeometry(.36,.52,4),cols[i]);
-    tip.rotation.z=-Math.PI/2;tip.rotation.y=Math.PI/4;tip.position.set(2.65,yy,0);
-    tip.castShadow=true;tip.userData.key=k;g.add(tip);  // 星尖
-    g.rotation.y=-th;root.add(g);
-  }
-  // 中心竖轴 F（顶部横销，旋转 90° 可看到转向）
-  const f=group('F');
-  box(.55,1.9,.55,0,0,0,MY,'F',f);
-  box(.95,.26,.26,0,.9,0,MO,'F',f);
-  root.add(f);
-  const dirOf=i=>{const th=Math.PI/2+i*Math.PI*2/5;return [Math.cos(th)*2.8,.1,Math.sin(th)*2.8];};
+  for(const k in SIX)root.add(voxPart(k,SIX[k],SIX_MAT[k]));
   return {steps:[
-   ex('E',dirOf(4),'沿星芒方向抽出E柱',''),ex('D',dirOf(3),'抽出D柱',''),
-   {part:'F',rot:[0,Math.PI/2,0],label:'将F柱旋转90°',note:'中心轴上的横销需转正才能通过卡槽。'},
-   ex('F',VU,'向上抽出F柱',''),
-   ex('C',dirOf(2),'抽出C柱',''),ex('B',dirOf(1),'抽出B柱',''),ex('A',dirOf(0),'抽出A柱','五星锁拆解完成。')],
-   demo:{part:'F',shake:[1,0,0],until:3,msg:'中心轴的横销斜着卡住，要先旋转90°对齐卡槽。'}};
+   vex('E',ZN,10,'E 柱向后整根抽出','E 柱没有缺口，是这把锁的钥匙。'),
+   vex('D',XP,1,'D 柱向右推一格','让开左边的 B 柱，D 柱才能向前取出。'),
+   vex('D',ZP,8,'D 柱向前取出',''),
+   vex('F',XP,10,'F 柱向右抽出',''),
+   vex('A',YN,1,'A 柱向下推一格',''),
+   vex('B',YP,1,'B 柱向上推一格','A、B 两根都让开以后，C 柱才抽得出来。'),
+   vex('C',XP,10,'C 柱向右抽出',''),
+   vex('B',XN,8,'B 柱向左取出','只剩 A 柱，六柱锁拆解完成。')],
+   demo:{part:'A',shake:[0,1,0],msg:'A 柱被四周的木条卡着，一格也动不了。先找出唯一能动的那根钥匙。'}};
  }});
 // 11 心心相印（教程5：A×1 B×2 C×2 D×1，U形相扣，14步→核心7步）
 G.push({name:'心心相印',star:4,cam:9.4,tag:'#d9b68a',desc:'教程款：左右两半心形木件合成一颗大心，中心再叠一颗小心，用上下两根木销锁住。先抽销、再分心、后取心。',

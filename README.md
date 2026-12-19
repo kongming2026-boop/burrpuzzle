@@ -27,6 +27,8 @@ BurrPuzzle/
 │  ├─ sw.js                     #   离线缓存（缓存名里带内容哈希）
 │  └─ icons/                    #   图标
 ├─ 旧版/                        # 修改前的备份                —— 不进仓库
+├─ tools/
+│  └─ check_vox.js              # 图解锁体素关卡检查（重叠、连通、每一步的路径），见「四」
 └─ src/
    ├─ template.html             # HTML 骨架 + CSS + 共享 three.js 场景/引擎
    ├─ vendor/
@@ -99,10 +101,20 @@ BurrPuzzle/
 ### 图解锁的造型辅助函数
 都在 `mod_gallery.js` 顶部：`sbar`、`put`、`ex`、`petalShape`、`sphereLobe`、`heartHalfShape` 等。方向常量用 `VU/VD/VL/VR/VF/VB`（避免与经典锁的全局 `U` 冲突）。
 
+### 图解锁的体素木件
+照教程重做的关卡（目前是「六柱五星锁」）用格子拼木件，木件之间不重叠，缺口是真实咬合的：
+
+- 一格边长 `VOX`；格 `(x,y,z)` 占 `[x,x+1]×[y,y+1]×[z,z+1]`。
+- `barCells(axis, rows)`：沿 `axis` 的 8 格木条。`rows` 的键是另外两个轴的坐标（x 轴木条写 `'y,z'`，y 轴 `'x,z'`，z 轴 `'x,y'`），值是 8 个字符，从坐标 −4 到 3，`#` 有木头、`.` 是缺口。
+- `voxPart(key, cells, 材质)`：把格子合并成长方体，返回部件。
+- `vex(part, 方向, 格数, 说明, 提示)`：按整格移动的一步，方向用 `XP/XN/YP/YN/ZP/ZN`（+z 是「向前」）。
+- 改了格子或步骤后运行 `node tools/check_vox.js`：检查重叠、每个木件是否连成一体、开局哪些木件能动、每一步的路径会不会碰到别的木件（包括已经取出、摆在旁边的）。有问题会列出来，退出码为 1。
+- 六柱五星锁的缺口是用搜索定出来的：要求木件不重叠、各自连成一体、开局只有 E 柱能动，拆解顺序贴近教程装配顺序（A B C F D E）的倒序。教程第 7 步「F 柱旋转 90°」没有做：F 两端压在 C 上，方木条一转棱角就扫进 C 里，实物靠圆角和间隙才转得动。
+
 ## 五、已知边界（重要）
 
 - **成人类别定位**：本游戏定位为**成人益智/解压**类休闲拆解游戏，界面与文案偏成人审美，并非面向低龄儿童的早教产品。若目标平台有年龄分级要求，请按成人益智工具类提交。
-- **外形为"形似还原"而非毫米级复刻**：模块 D 的 14 款图解锁，是依据所提供教程图片做的**外形与拆解步骤的形似还原**。整体轮廓、拼装关系、拆解顺序贴近图片，但内部榫槽的精确毫米尺寸、公差并未 1:1 建模——纯代码建模无法还原实物公差。若接手方有原始 CAD/图纸，可按图纸把 `parts` 里的尺寸数值替换为精确值。
+- **外形为"形似还原"而非毫米级复刻**：模块 D 的 14 款图解锁，是依据所提供教程图片做的**外形与拆解步骤的形似还原**（「六柱五星锁」已改成体素木件、真实咬合，见「四、图解锁的体素木件」；其余 13 款还是旧做法，木件之间有互相穿插的地方）。整体轮廓、拼装关系、拆解顺序贴近图片，但内部榫槽的精确毫米尺寸、公差并未 1:1 建模——纯代码建模无法还原实物公差。若接手方有原始 CAD/图纸，可按图纸把 `parts` 里的尺寸数值替换为精确值。
 - 三大经典/榫卯模块为体素占位 + 碰撞 + DFS 求解，点击木条即可抽出；步骤式模块（榫卯结构/榫卯锁/图解锁）按预置 `steps` 逐步拆解。
 
 ## 六、技术备忘
@@ -135,8 +147,8 @@ BurrPuzzle/
 ## 八、GitHub 仓库与自动部署
 
 - 仓库：`github.com/kongming2026-boop/burrpuzzle`（公开）。网站：<https://kongming2026-boop.github.io/burrpuzzle/>。
-- 仓库里放：`src/`、`construct.js`、`construct.py`、`README.md`、`.gitignore`、`.github/`。不放 `BurrPuzzle.html`、`dist/`、`旧版/`。
-- 自动部署：每次往 `main` 提交（网页上传、在线编辑、git push 都算），`.github/workflows/pages.yml` 会在 GitHub 上运行 `node construct.js`，把生成的 `dist/` 发布成网站，约 1～2 分钟。
+- 仓库里放：`src/`、`tools/`、`construct.js`、`construct.py`、`README.md`、`.gitignore`、`.github/`。不放 `BurrPuzzle.html`、`dist/`、`旧版/`。
+- 自动部署：每次往 `main` 提交（网页上传、在线编辑、git push 都算），`.github/workflows/pages.yml` 会在 GitHub 上先运行 `node tools/check_vox.js` 检查图解锁关卡，再运行 `node construct.js`，把生成的 `dist/` 发布成网站，约 1～2 分钟。检查不通过就不发布。
   - 进度在仓库的 **Actions** 标签：绿色 ✓ 是已发布；红色 ✗ 是失败，点进去看日志，网站保持上一个版本。
   - 前提是 **Settings → Pages → Source** 选「GitHub Actions」。
   - 也可以在 Actions 里选这个流程，点 **Run workflow** 手动重新发布。
