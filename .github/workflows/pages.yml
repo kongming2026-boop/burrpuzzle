@@ -35,6 +35,9 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 22
+      # 图解锁体素关卡有重叠或碰撞时这一步失败，不发布，网站保持上一个版本
+      - name: 检查图解锁关卡
+        run: node tools/check_vox.js
       - name: 构建
         run: node construct.js
       - name: 配置 Pages
